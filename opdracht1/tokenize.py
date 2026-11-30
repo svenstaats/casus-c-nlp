@@ -16,11 +16,11 @@ class Tokenizer():
     splits = []
 
     # e.g. ('a', 'b', 'ab')
-    # list is used instead of a set, to make sure the same text file produces the same enc file
+    # list is used instead of a set, to make sure the same text file produces the same enc file (order matters)
     tokens = []
 
     # used in bpe to skip pairs with non word characters (spaces, punctuation, etc.)
-    non_word_char_pattern = re.compile("\W+") # plus means one or more characters
+    non_word_char_pattern = re.compile(r"\W+") # plus means one or more characters
 
     def read_textfile(self, path, max_tokens):
         """
@@ -118,18 +118,19 @@ class Tokenizer():
                 file.write(f"{i}\t\"{token}\"\n")
 
 
-    def write_tok(self, txt_path, enc_path, tok_path):
-
-        # empty dict to add the found tokens to
-        enc_tokens = {}
-
+    def read_enc(self, enc_path):
         with open(mode = "r", file = enc_path) as file:
             for line in file:
                 # this assumes that the enc file is ordered, starting at zero
                 line = line.strip().split("\t")
                 value = line[0]
                 token = line[1].strip("\"") # strip removes surrounding quotes
-                enc_tokens[token] = value
+                yield value, token
+
+
+    def write_tok(self, txt_path, enc_path, tok_path):
+        # dict to add the found tokens to
+        enc_tokens = {token : value for value, token in self.read_enc(enc_path)}
 
         # amount of tokens made below should be equal to the amount of tokens in the enc file
         max_tokens = len(enc_tokens)
@@ -153,7 +154,7 @@ class Tokenizer():
                     token_line_counter = 0
                 # if no enter, write a comma after every token
                 elif token_line_counter > 0:
-                    file.write(", ")
+                    file.write(",")
                 # get value of the split and write it
                 value_of_token = enc_tokens[split]
                 file.write(str(value_of_token))
@@ -161,7 +162,22 @@ class Tokenizer():
 
 
     def decode_tok(self, txt_path, enc_path, tok_path):
-        pass
+        # dict to add the found tokens to
+        enc_tokens = {value : token for value, token in self.read_enc(enc_path)}
+
+        # list of tokens from the tok file
+        found_tokens = []
+        with open(mode = "r", file = tok_path) as file:
+            for line in file:
+                values = line.strip().split(",")
+
+                # convert values to tokens, and add to the list
+                found_tokens.extend(enc_tokens[value] for value in values)
+
+
+        with open(mode = "w", file = txt_path) as file:
+            for token in found_tokens:
+                file.write(token)
 
 
 if __name__ == "__main__":
@@ -173,3 +189,4 @@ if __name__ == "__main__":
 
     tokenizer.write_enc(file, "testje.enc", max_tokens = max_tokens, min_pair_frequency = min_pair_frequency)
     tokenizer.write_tok(file, "testje.enc", "testje.tok")
+    tokenizer.decode_tok("testje_decoded.txt", "testje.enc", "testje.tok")
