@@ -8,14 +8,27 @@ from collections import Counter
 
 class Tokenizer():
     """
-    TODO
+    Can be used to:
+     - Create create tokens from a text file using byte pair encoding. The tokens and the values in a *.enc files.
+     - Encode a text file into a new *.tok files using *.enc files.
+     - Decode a *.tok file into a new text file using *.enc files.
     """
     # used in bpe to skip pairs with non word characters (spaces, punctuation, etc.)
     non_word_char_pattern = re.compile(r"\W+") # plus means one or more characters
 
     def read_text_file(self, path):
         """
-        TODO
+        Reads a text file, yields each line as a string.
+        
+        Parameters
+        ----------
+        path : string
+            Path to the file, as string.
+
+        Yields
+        ------
+        line : str
+            Each line in the file, as string.
         """
         with open(mode = "r", file = path) as file:
             for line in file:
@@ -23,9 +36,127 @@ class Tokenizer():
                 yield line
 
 
+    def bpe(self, lines, max_tokens = 100, min_pair_freq = 2):
+        """
+        Create a list of tokens from lines of text using byte pair encoding.
+
+        Tokens are initialized from each unique character in the lines.  
+        Then tokens are added from frequent pairs of tokens.  
+        Tokens are added until:
+        - The amount of tokens reaches **max_tokens** (default = 100).  
+         OR 
+        - The most common pair is less then **min_pair_freq** (default = 2).
+
+        Parameters
+        ----------
+        lines : iterable<str>
+            Lines of text, as an iterable of strings
+        max_tokens : int
+            Maximum amount of tokens bpe is allowed to make. Default = 100.
+        min_pair_freq : int
+            Minimum amount of times a pair needs to be found for it to be allowed to be token.
+        
+        Returns
+        -------
+        tokens : list<str>
+            List of (unique) tokens, as strings.
+        """
+        # initialize and splits and tokens
+        intial_splits = []
+        initial_tokens = []
+
+        # for each char in each line:
+        for line in lines:
+            for char in list(line):
+                # add char to splits
+                intial_splits.append(char)
+                # add char to tokens IF max_tokens is not reached AND it's not already in the tokens list
+                # list is used instead of a set, because order matters for the *.enc files.
+                if len(initial_tokens) < max_tokens and not char in initial_tokens:
+                    initial_tokens.append(char)
+
+        # combine pairs until:
+        # - max_tokens is reached 
+        # OR 
+        # - the most common pair is less then min_pair_freq
+        tokens = self.combine_pairs(intial_splits, initial_tokens, max_tokens, min_pair_freq)
+
+        return tokens
+
+
+    def combine_pairs(self, splits, tokens, max_tokens = 100, min_pair_freq = 2):
+        """
+        Combine pairs of splits.  
+        The most common pair is added to tokens.  
+        The splits are then updated based on the new list of tokens.  
+
+        This is repeated until:
+         - The amount of tokens reaches **max_tokens** (default 100).  
+         OR 
+         - The most common pair is less then **min_pair_freq** (default 2).
+
+        A frequency of 1 (or less) would make everything pair together if max_tokens allows it.
+        
+        Parameters
+        ----------
+        splits : list<str>
+            List of splits, as strings. Each split should be a token.
+        tokens : list<str>
+            List of unique tokens, as strings.
+
+        Returns
+        -------
+        tokens : list<str>
+            List of (unique) tokens, as strings.
+        """
+        # return if the amount of tokens is at the max
+        if len(tokens) >= max_tokens:
+            return tokens
+
+        # create pairs of each split, with the frequency of each pair
+        pair_frequencies = Counter()
+        for i in range(0, len(splits)-1):
+            # get frequencies of each split
+            pair = splits[i] + splits[i+1]
+            # pairs should not have non word characters in them, so skip these pairs
+            # non word characters are stuff like spaces or punctation.
+            if re.search(self.non_word_char_pattern, pair):
+                continue
+            pair_frequencies[pair] += 1
+
+        most_common_value = pair_frequencies.most_common(1)[0][0]
+        most_common_freq = pair_frequencies.most_common(1)[0][1]
+
+        # return if no more pairs are allowed to combine
+        if most_common_freq < min_pair_freq:
+            return tokens
+
+        # add new token
+        tokens.append(most_common_value)
+        # make a new updated list of splits taking the new token into consideration
+        splits = self.update_splits(splits, tokens)
+
+        # continue pairing until max_tokens is reached or until the most common pair is less then min_pair_freq
+        return self.combine_pairs(splits, tokens, max_tokens, min_pair_freq)
+
+
     def update_splits(self, splits, tokens):
         """
-        TODO pydoc
+        Update a list of splits (strings), based on a list of unique tokens (strings). 
+        Checks for each pair of splits, if they are also a token.
+        If there are any pair of splits that is also a token, these are combined.
+
+        Parameters
+        ----------
+        splits : list<str>
+            List of splits, as strings. Each split should be a token.
+        tokens : list<str>
+            List of unique tokens, as strings.
+        
+        Returns
+        -------
+        new_splits : list<str>
+            A new list of splits based on the tokens.
         """
         # empty list to append new splits to
         new_splits = []
@@ -60,54 +191,17 @@ class Tokenizer():
         return new_splits
 
 
-    def bpe(self, splits, tokens, max_tokens, min_pair_freq = 2):
+    def write_enc_file(self, txt_file, enc_file, max_tokens = 100, min_pair_freq = 2):
         """
         TODO
-
-        by default, a pair needs to be found atleast 2 times. 
-        a frequency of 1 (or less) would make everything pair together if max_tokens allows it.
         """
-        if len(tokens) < max_tokens:
-            pair_frequencies = Counter()
-            for i in range(0, len(splits)-1):
-                # get frequencies of each split
-                pair = splits[i] + splits[i+1]
-                # pairs cannot have spaces in them! so skip these pairs
-                if re.search(self.non_word_char_pattern, pair):
-                    continue
-                pair_frequencies[pair] += 1
-
-            most_common_value = pair_frequencies.most_common(1)[0][0]
-            most_common_freq = pair_frequencies.most_common(1)[0][1]
-
-            if min_pair_freq >= most_common_freq:
-                return
-
-            tokens.append(most_common_value)
-            splits = self.update_splits(splits, tokens)
-
-            self.bpe(splits, tokens, max_tokens, min_pair_freq)
-
-
-    def write_enc_file(self, txt_file, enc_file, max_tokens = 100, min_pair_freq = 2):
-
         # stores tokens and initial splits
         lines = self.read_text_file(txt_file)
 
-        splits = []
-        tokens = []
-        for line in lines:
-            for split in list(line):
-                # initialize splits
-                splits.append(split)
-                # initialize tokens
-                if len(tokens) < max_tokens and not split in tokens:
-                    tokens.append(split)
-
         # create pairs where possible, based on user desired minimum
-        self.bpe(splits = splits, tokens = tokens,
-                 max_tokens = max_tokens, 
-                 min_pair_freq = min_pair_freq)
+        tokens = self.bpe(lines = lines,
+                          max_tokens = max_tokens, 
+                          min_pair_freq = min_pair_freq)
 
         with open(mode = "w", file = enc_file) as file:
             for i, token in enumerate(tokens):
@@ -115,6 +209,9 @@ class Tokenizer():
 
 
     def read_enc_file(self, enc_file):
+        """
+        TODO
+        """
         with open(mode = "r", file = enc_file) as file:
             for line in file:
                 # this assumes that the enc file is ordered, starting at zero
@@ -125,11 +222,11 @@ class Tokenizer():
 
 
     def write_tok_file(self, txt_file, enc_file, tok_file):
+        """
+        TODO
+        """
         # dict to add the found tokens to
         enc_tokens = {token : value for value, token in self.read_enc_file(enc_file)}
-
-        # amount of tokens made below should be equal to the amount of tokens in the enc file
-        max_tokens = len(enc_tokens)
 
         # used for updating splits
         tokens = list(enc_tokens.values())
@@ -154,6 +251,9 @@ class Tokenizer():
 
 
     def decode_tok_file(self, txt_file, enc_file, tok_file):
+        """
+        TODO
+        """
         # dict to add the found tokens to
         enc_tokens = {value : token for value, token in self.read_enc_file(enc_file)}
 
