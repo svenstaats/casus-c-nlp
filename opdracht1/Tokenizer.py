@@ -1,9 +1,10 @@
 """
-TODO
+Contains Tokenizer class, used for creating tokens from text, and text from tokens.
 """
 
 import re
 from collections import Counter
+from typing import Generator
 
 
 class Tokenizer():
@@ -16,9 +17,9 @@ class Tokenizer():
     # used in bpe to skip pairs with non word characters (spaces, punctuation, etc.)
     non_word_char_pattern = re.compile(r"\W+") # plus means one or more characters
 
-    def read_text_file(self, path):
+    def read_text_file(self, path: str) -> Generator[str]:
         """
-        Reads a text file, yields each line as a string.
+        Read a text file. Yield each line as a string.
         
         Parameters
         ----------
@@ -32,13 +33,14 @@ class Tokenizer():
         """
         with open(mode = "r", file = path) as file:
             for line in file:
-                line = line.strip().lower()
+                line = line.strip()
                 yield line
 
 
-    def bpe(self, lines, max_tokens = 100, min_pair_freq = 2):
+    def bpe(self, lines: list[str], max_tokens = 100, min_pair_freq = 2) -> list[str]:
         """
         Create a list of tokens from lines of text using byte pair encoding.
+        The tokens are case insensitive (all is converted to lower case).
 
         Tokens are initialized from each unique character in the lines.  
         Then tokens are added from frequent pairs of tokens.  
@@ -49,16 +51,16 @@ class Tokenizer():
 
         Parameters
         ----------
-        lines : iterable<str>
-            Lines of text, as an iterable of strings
+        lines : list[str]
+            Lines of text, as a list of strings
         max_tokens : int
             Maximum amount of tokens bpe is allowed to make. Default = 100.
         min_pair_freq : int
-            Minimum amount of times a pair needs to be found for it to be allowed to be token.
+            Minimum amount of times a pair needs to be found for it to be allowed to be token. Default = 2.
         
         Returns
         -------
-        tokens : list<str>
+        tokens : list[str]
             List of (unique) tokens, as strings.
         """
         # initialize and splits and tokens
@@ -68,6 +70,7 @@ class Tokenizer():
         # for each char in each line:
         for line in lines:
             for char in list(line):
+                char = char.lower()
                 # add char to splits
                 intial_splits.append(char)
                 # add char to tokens IF max_tokens is not reached AND it's not already in the tokens list
@@ -84,7 +87,7 @@ class Tokenizer():
         return tokens
 
 
-    def combine_pairs(self, splits, tokens, max_tokens = 100, min_pair_freq = 2):
+    def combine_pairs(self, splits: list[str], tokens: list[str], max_tokens = 100, min_pair_freq = 2) -> list[str]:
         """
         Combine pairs of splits.  
         The most common pair is added to tokens.  
@@ -99,14 +102,18 @@ class Tokenizer():
         
         Parameters
         ----------
-        splits : list<str>
+        splits : list[str]
             List of splits, as strings. Each split should be a token.
-        tokens : list<str>
+        tokens : list[str]
             List of unique tokens, as strings.
+        max_tokens : int
+            Maximum amount of tokens bpe is allowed to make. Default = 100.
+        min_pair_freq : int
+            Minimum amount of times a pair needs to be found for it to be allowed to be token. Default = 2.
 
         Returns
         -------
-        tokens : list<str>
+        tokens : list[str]
             List of (unique) tokens, as strings.
         """
         # return if the amount of tokens is at the max
@@ -140,7 +147,7 @@ class Tokenizer():
         return self.combine_pairs(splits, tokens, max_tokens, min_pair_freq)
 
 
-    def update_splits(self, splits, tokens):
+    def update_splits(self, splits: list[str], tokens: list[str]) -> list[str]:
         """
         Update a list of splits (strings), based on a list of unique tokens (strings). 
         Checks for each pair of splits, if they are also a token.
@@ -148,14 +155,14 @@ class Tokenizer():
 
         Parameters
         ----------
-        splits : list<str>
+        splits : list[str]
             List of splits, as strings. Each split should be a token.
-        tokens : list<str>
+        tokens : list[str]
             List of unique tokens, as strings.
         
         Returns
         -------
-        new_splits : list<str>
+        new_splits : list[str]
             A new list of splits based on the tokens.
         """
         # empty list to append new splits to
@@ -191,9 +198,23 @@ class Tokenizer():
         return new_splits
 
 
-    def write_enc_file(self, txt_file, enc_file, max_tokens = 100, min_pair_freq = 2):
+    def write_enc_file(self, txt_file: str, enc_file: str, max_tokens = 100, min_pair_freq = 2) -> None:
         """
-        TODO
+        Get the tokens from a text file, and write these tokens in a *.enc file.
+        The *.enc file is tab seperated. 
+        The first column contains the values, the second column contains the corresponding tokens.
+        The tokens are case insensitive (all is converted to lower case).
+
+        Parameters
+        ----------
+        txt_file : string
+            Path to the text file as string, to create the *.enc file from.
+        enc_file : string
+            Path of the file with tokens (*.enc file) to create, as string.
+        max_tokens : int
+            Maximum amount of tokens allowed in the *.enc file. Default = 100.
+        min_pair_freq : int
+            Minimum amount of times a pair needs to be found for it to be allowed to be token. Default = 2.
         """
         # stores tokens and initial splits
         lines = self.read_text_file(txt_file)
@@ -208,9 +229,22 @@ class Tokenizer():
                 file.write(f"{i}\t\"{token}\"\n")
 
 
-    def read_enc_file(self, enc_file):
+    def read_enc_file(self, enc_file: str) -> Generator[str, str]:
         """
-        TODO
+        Yield each value, token for each line in a *.enc file.
+        The *.enc file has to be tab seperated. 
+        The first column has to contain the values, and the second column has to contain the corresponding tokens.
+
+
+        Parameters
+        ----------
+        enc_file : string
+            Path to the file with tokens (*.enc file) to read, as string.
+        
+        Yields
+        ------
+        Each value (string), token (string) for each line in the *.enc file.
+
         """
         with open(mode = "r", file = enc_file) as file:
             for line in file:
@@ -221,9 +255,20 @@ class Tokenizer():
                 yield value, token
 
 
-    def write_tok_file(self, txt_file, enc_file, tok_file):
+    def write_tok_file(self, txt_file: str, enc_file: str, tok_file: str) -> None:
         """
-        TODO
+        Encode a text file based on the tokens in a *.enc file, and write the encoded output in a *.tok file.
+        The tokens are case insensitive (all text is converted to lower case).
+
+        Parameters
+        ----------
+        txt_file: str
+            Path to the text file as string, to create the *.tok file from.
+        enc_file: str
+            Path to the file with tokens (*.enc file) to read, as string.
+            The *.enc file is tab seperated. The first column contains the values, the second column contains the corresponding tokens.
+        tok_file: str
+            Path to the encoded file (*.tok file) to create, as string.
         """
         # dict to add the found tokens to
         enc_tokens = {token : value for value, token in self.read_enc_file(enc_file)}
@@ -237,7 +282,7 @@ class Tokenizer():
             # get initial splits from the text
             lines = self.read_text_file(txt_file)
             for line in lines:
-                splits = [char for char in list(line)]
+                splits = [char.lower() for char in list(line)]
 
                 # update splits based on tokens from the enc file
                 splits = self.update_splits(splits, tokens)
@@ -250,9 +295,19 @@ class Tokenizer():
                 file.write("\n")
 
 
-    def decode_tok_file(self, txt_file, enc_file, tok_file):
+    def decode_tok_file(self, txt_file: str, enc_file: str, tok_file: str) -> None:
         """
-        TODO
+        Decode a *.tok file using the tokens in a *.enc file. Write the decoded text in a new text file.
+
+        Parameters
+        ----------
+        txt_file: str
+            Path to the text file to create, as string.
+        enc_file: str
+            Path to the file with tokens (*.enc file) to read, as string.
+            The *.enc file is tab seperated. The first column contains the values, the second column contains the corresponding tokens.
+        tok_file: str
+            Path to the encoded file (*.tok file) to read and decode, as string.
         """
         # dict to add the found tokens to
         enc_tokens = {value : token for value, token in self.read_enc_file(enc_file)}

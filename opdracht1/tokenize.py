@@ -1,5 +1,5 @@
 """
-TODO
+Implements Tokenizer class as a cmd line tool. Contains help options "-h" or "--h" for more info.
 """
 
 if __name__ == "__main__":
