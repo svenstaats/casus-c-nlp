@@ -16,6 +16,9 @@ class Tokenizer():
     """
     # used in bpe to skip pairs with non word characters (spaces, punctuation, etc.)
     non_word_char_pattern = re.compile(r"\W+") # plus means one or more characters
+    # used to get tokens from *.enc files
+    # matches characters surrounded by double quotes. .strip("\"") does not work because it is greedy
+    token_pattern = re.compile(r"\"+?(.+)\"+?")
 
     def read_text_file(self, path: str) -> Generator[str, None, None]:
         """
@@ -251,7 +254,8 @@ class Tokenizer():
                 # this assumes that the enc file is ordered, starting at zero
                 line = line.strip().split("\t")
                 value = line[0]
-                token = line[1].strip("\"") # strip removes surrounding quotes
+                token_matchgroups = re.search(self.token_pattern, line[1])
+                token = token_matchgroups[1]
                 yield value, token
 
 
@@ -279,9 +283,14 @@ class Tokenizer():
         token_line_counter = 0
         with open(mode = "w", file = tok_file, encoding = "utf-8") as file:
 
-            # get initial splits from the text
             lines = self.read_text_file(txt_file)
             for line in lines:
+                # if line is empty, write an empty line and continue early
+                if line == "":
+                    file.write("\n")
+                    continue
+
+                # get initial splits from the text
                 splits = [char.lower() for char in list(line)]
 
                 # update splits based on tokens from the enc file
