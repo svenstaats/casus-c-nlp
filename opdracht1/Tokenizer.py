@@ -17,7 +17,7 @@ class Tokenizer():
     # used in bpe to skip pairs with non word characters (spaces, punctuation, etc.)
     non_word_char_pattern = re.compile(r"\W+") # plus means one or more characters
 
-    def read_text_file(self, path: str) -> Generator[str]:
+    def read_text_file(self, path: str) -> Generator[str, None, None]:
         """
         Read a text file. Yield each line as a string.
         
@@ -31,7 +31,7 @@ class Tokenizer():
         line : str
             Each line in the file, as string.
         """
-        with open(mode = "r", file = path) as file:
+        with open(mode = "r", file = path, encoding = "utf-8") as file:
             for line in file:
                 line = line.strip()
                 yield line
@@ -141,38 +141,38 @@ class Tokenizer():
         # add new token
         tokens.append(most_common_value)
         # make a new updated list of splits taking the new token into consideration
-        splits = self.update_splits(splits, tokens)
+        splits = self.update_splits(splits, most_common_value)
 
         # continue pairing until max_tokens is reached or until the most common pair is less then min_pair_freq
         return self.combine_pairs(splits, tokens, max_tokens, min_pair_freq)
 
 
-    def update_splits(self, splits: list[str], tokens: list[str]) -> list[str]:
+    def update_splits(self, splits: list[str], new_token: str) -> list[str]:
         """
-        Update a list of splits (strings), based on a list of unique tokens (strings). 
-        Checks for each pair of splits, if they are also a token.
-        If there are any pair of splits that is also a token, these are combined.
+        Update a list of splits (strings), based on a new token. 
+        Checks for each pair of splits, if they are the new token.
+        If there is any pair of splits that is the new token, these splits are combined.
 
         Parameters
         ----------
         splits : list[str]
             List of splits, as strings. Each split should be a token.
-        tokens : list[str]
-            List of unique tokens, as strings.
+        new_tokens : str
+            The new token, as a string.
         
         Returns
         -------
         new_splits : list[str]
-            A new list of splits based on the tokens.
+            A new list of splits taking the new token into consideration.
         """
         # empty list to append new splits to
         new_splits = []
 
-        # if a new pair is made, the next split should be skipped
+        # if splits are combined, the split on the next iteration should be skipped
         skip_split = False
 
         for i in range(0, len(splits)):
-            # if a new pair was last iteration with using this split, it should be skipped
+            # if a new pair was made last iteration using this split, it should be skipped
             if skip_split:
                 skip_split = False
                 continue
@@ -185,12 +185,12 @@ class Tokenizer():
             # create pair of current split with the next split
             pair = splits[i] + splits[i+1]
 
-            # if the pair is a token, add the new pair to the new splits list
-            if pair in tokens:
+            # if the pair is the token, add the new pair to the new splits list
+            if pair == new_token:
                 new_splits.append(pair)
                 # next split is already used, so skip it
                 skip_split = True
-            # if pair is not a token, dont do anything the pair and just add the split to the new list
+            # if pair is not the new token, dont do anything the pair and just add the split to the new list
             else:
                 new_splits.append(splits[i])
                 skip_split = False
@@ -224,12 +224,12 @@ class Tokenizer():
                           max_tokens = max_tokens, 
                           min_pair_freq = min_pair_freq)
 
-        with open(mode = "w", file = enc_file) as file:
+        with open(mode = "w", file = enc_file, encoding = "utf-8") as file:
             for i, token in enumerate(tokens):
                 file.write(f"{i}\t\"{token}\"\n")
 
 
-    def read_enc_file(self, enc_file: str) -> Generator[str, str]:
+    def read_enc_file(self, enc_file: str) -> Generator[tuple[str, str], None, None]:
         """
         Yield each value, token for each line in a *.enc file.
         The *.enc file has to be tab seperated. 
@@ -246,7 +246,7 @@ class Tokenizer():
         Each value (string), token (string) for each line in the *.enc file.
 
         """
-        with open(mode = "r", file = enc_file) as file:
+        with open(mode = "r", file = enc_file, encoding = "utf-8") as file:
             for line in file:
                 # this assumes that the enc file is ordered, starting at zero
                 line = line.strip().split("\t")
@@ -274,10 +274,10 @@ class Tokenizer():
         enc_tokens = {token : value for value, token in self.read_enc_file(enc_file)}
 
         # used for updating splits
-        tokens = list(enc_tokens.values())
+        tokens = list(enc_tokens.keys())
 
         token_line_counter = 0
-        with open(mode = "w", file = tok_file) as file:
+        with open(mode = "w", file = tok_file, encoding = "utf-8") as file:
 
             # get initial splits from the text
             lines = self.read_text_file(txt_file)
@@ -285,7 +285,8 @@ class Tokenizer():
                 splits = [char.lower() for char in list(line)]
 
                 # update splits based on tokens from the enc file
-                splits = self.update_splits(splits, tokens)
+                for token in tokens:
+                    splits = self.update_splits(splits, token)
 
                 # get value of each token
                 values = [enc_tokens[split] for split in splits]
@@ -315,7 +316,7 @@ class Tokenizer():
         # list of list of tokens from each line in the tok file
         # this way each line can be seperated by an enter, same as the original text file
         found_tokens = []
-        with open(mode = "r", file = tok_file) as file:
+        with open(mode = "r", file = tok_file, encoding = "utf-8") as file:
             for line in file:
                 values = line.strip().split(",")
 
@@ -323,7 +324,7 @@ class Tokenizer():
                 found_tokens.append(enc_tokens[value] for value in values)
 
 
-        with open(mode = "w", file = txt_file) as file:
+        with open(mode = "w", file = txt_file, encoding = "utf-8") as file:
             for token_list in found_tokens:
                 file.writelines(token_list)
                 file.write("\n")
