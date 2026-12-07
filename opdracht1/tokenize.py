@@ -1,96 +1,69 @@
 """
-TODO
+Implements Tokenizer class as a cmd line tool. Contains help options "-h" or "--h" for more info.
 """
 
-
-import sys
-from collections import Counter
-
-
-class Tokenize():
-    """
-    TODO
-    """
-
-    # empty dict to store all words. {word : count}
-    word_counts = Counter()
-
-    # whole text split into tokens
-    splits = []
-
-    # e.g. ('a', 'b', 'ab')
-    tokens = set()
-
-    def __init__(self, file):
-        self.read_textfile(file)
-
-
-    def read_textfile(self, path):
-        """
-        TODO
-        """
-        with open(mode = "r", file = path) as file:
-            for line in file:
-                words = line.lower().split()
-
-                for word in words:
-                    self.word_counts[word] += 1
-
-                    # add characters to character list (splits), and to tokens
-                    for character in list(word):
-                        # TODO: leestekens uitsluiten van splits!!
-                        self.splits.append(character)
-                        self.tokens.add(character)
-
-
-    def update_splits(self):
-        """
-        TODO pydoc
-        """
-        new_splits = []
-        skip = False
-        for i in range(1, len(self.splits)):
-            if skip:
-                skip = False
-                continue
-            # get frequencies of each split
-            pair = self.splits[i-1] + self.splits[i]
-            if pair in self.tokens:
-                new_splits.append(pair)
-                skip = True
-            else:
-                new_splits.append(self.splits[i-1])
-                skip = False
-
-        self.splits = new_splits
-
-
-    def bpe(self, max_tokens):
-        """
-        TODO
-        """
-        if len(self.tokens) < max_tokens:
-            pair_frequencies = Counter()
-            for i in range(1, len(self.splits)):
-                # get frequencies of each split
-                pair = self.splits[i-1] + self.splits[i]
-                pair_frequencies[pair] += 1
-
-            most_common_value = pair_frequencies.most_common(1)[0][0]
-            most_common_frequency = pair_frequencies.most_common(1)[0][1]
-
-            if most_common_frequency <= 1:
-                return
-
-            self.tokens.add(most_common_value)
-            self.update_splits()
-
-            self.bpe(max_tokens)
-
-
 if __name__ == "__main__":
-    file = sys.argv[1]
-    tokenize = Tokenize(file)
-    tokenize.bpe(max_tokens = 100)
-    print(tokenize.splits)
-    print(tokenize.tokens)
+    import argparse
+    from Tokenizer import Tokenizer
+
+    tokenizer = Tokenizer()
+
+    # https://docs.python.org/3/library/argparse.html#subcommands
+    # create top level parsers
+    top_parser = argparse.ArgumentParser(prog="python tokenize.py")
+    subparsers = top_parser.add_subparsers(help="Subcommands")
+
+    # create individual subparsers
+    # enc command parser
+    enc_subparser = subparsers.add_parser("enc", 
+                                          help="Create a *.enc file from a file with text (e.g. *.txt).\n"
+                                          "An *.enc file contains values with its corresponding token.")
+    enc_subparser.add_argument("txt_file", type=str, 
+                               help="Path to the file with text to create the *.enc file from.")
+    enc_subparser.add_argument("enc_file", type=str, 
+                               help="Path the the *.enc file to create")
+    enc_subparser.add_argument("-t", "--max_tokens", type=int, default=100, required=False,
+                               help="Max amount of tokens allowed in the *.enc file. Default = 100")
+    enc_subparser.add_argument("-p", "--min_pair_freq", type=int, default=2, required=False,
+                               help="Pairs of characters are created if they are found atleast n amount of times together. Default = 2")
+    # function
+    enc_subparser.set_defaults(func=tokenizer.write_enc_file)
+
+    # tok command parser
+    tok_subparser = subparsers.add_parser("tok", 
+                                          help="Create a *.tok file from a file of text (e.g. *.txt) with a corresponding *.enc file.\n" \
+                                          "An *.tok file contains the tokenized text from the text file.")
+    tok_subparser.add_argument("txt_file", type=str, 
+                               help="Path to the file with text used in creating the *.tok file.")
+    tok_subparser.add_argument("enc_file", type=str, 
+                               help="Path to the *.enc file used in creating the *.tok file.")
+    tok_subparser.add_argument("tok_file", type=str, 
+                               help="Path to the *.tok file to create")
+    # function
+    tok_subparser.set_defaults(func=tokenizer.write_tok_file)
+
+    # decode command parser
+    decode_subparser = subparsers.add_parser("decode", 
+                                             help="Decode a *.tok file using the information in a *.enc file.\n" \
+                                             "The result is a file with text (e.g. *.txt)")
+    # args
+    decode_subparser.add_argument("txt_file", type=str, 
+                                  help="Path to the text file to create.")
+    decode_subparser.add_argument("enc_file", type=str, 
+                                  help="Path to the *.enc file used in creating the decoded text file.")
+    decode_subparser.add_argument("tok_file", type=str, 
+                                  help="Path to the *.tok file used in creating the decoded text file.")
+    # function
+    decode_subparser.set_defaults(func=tokenizer.decode_tok_file)
+
+    # get args from commandline
+    args_namespace = top_parser.parse_args()
+
+    # vars(args) gives all arguments as a dict, https://docs.python.org/3/library/argparse.html#the-namespace-object
+    kwargs_dict = vars(args_namespace)
+
+    # remove function from kwargs (= remove last key)
+    keys_for_args = list(kwargs_dict.keys())[0:-1]
+    kwargs_dict = {k: kwargs_dict[k] for k in keys_for_args}
+
+    args_namespace.func(**kwargs_dict)

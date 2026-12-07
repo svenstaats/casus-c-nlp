@@ -1,0 +1,3 @@
+dit is de derde casus in een module modelleren van kanker
+van de opleiding bio-informatica aan de hanzehogeschool groningen
+die gaat over natural language processing.
