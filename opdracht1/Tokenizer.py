@@ -280,7 +280,6 @@ class Tokenizer():
         # used for updating splits
         tokens = list(enc_tokens.keys())
 
-        token_line_counter = 0
         with open(mode = "w", file = tok_file, encoding = "utf-8") as file:
 
             lines = self.read_text_file(txt_file)
