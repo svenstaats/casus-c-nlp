@@ -108,9 +108,26 @@ class Ngrammer():
         return ngram_probabilities
 
 
-    def suggest_next_token(self, generated_tokens, n, ngrams_probs_dict):
+    def suggest_next_token(self, generated_tokens: list[str], n: int, ngrams_probs_dict: dict[int:dict[str:float]]) -> str:
         """
-        TODO
+        Suggest a next token from a list of tokens.
+
+        Parameters
+        ----------
+        generated_tokens: list[str]
+            List of tokens to use. The last n-1 amount of tokens are used for suggesting the new token.
+        
+        n: int
+            Amount of tokens to use in the ngram (e.g. n=2 bigram, n=3 trigram)  
+        
+        ngrams_probs_dict: dict[int:dict[str:float]]  
+            Stores different ngrams: {n : {ngram_probabilites}}  
+            e.g. {3 : trigram_probabilities, 2 : bigram_probabilities}  
+        
+        Returns
+        -------
+        next_token: str
+            The suggested token
         """
         # get last n-1 amount of tokens, used to try suggest a next token
         slice_idx = len(generated_tokens) - (n-1)
@@ -130,13 +147,38 @@ class Ngrammer():
         else:
             # n can not be less than 2 (bigram is minimum)
             if n-1 < 2:
-                # TODO als dit gebeurd, kan de laatst toegevoegde token beter verwijderd worden, en dan opnieuw proberen.
-                raise Exception("n can not be less than 2 (bigram is minimum)")
+                return None
             # only create the lesser n-gram if it doesnt already exist
             if not ngrams_probs_dict.get(n-1):
-                ngrams_probs_dict[n-1] = ngrammer.get_ngram_probabilities(tokens, n-1)
+                ngrams_probs_dict[n-1] = ngrammer.get_ngram_probabilities(generated_tokens, n-1)
             # try again with the lesser n-gram
-            return self.suggest_next_token(tokens, n-1, ngrams_probs_dict)
+            return self.suggest_next_token(generated_tokens, n-1, ngrams_probs_dict)
+
+
+    def get_starting_point(self, n: int, ngrams_probs_dict: dict[int:dict[str:float]]):
+        """
+        Get a random starting point from dict of ngrams.
+
+        Parameters
+        ----------
+        n: int
+            Amount of tokens to use in the ngram (e.g. n=2 bigram, n=3 trigram)  
+        
+        ngrams_probs_dict: dict[int:dict[str:float]]  
+            Stores different ngrams: {n : {ngram_probabilites}}  
+            e.g. {3 : trigram_probabilities, 2 : bigram_probabilities} 
+        
+        Returns
+        -------
+        starting_point: list[str]
+            List of starting tokens
+        """
+        # get a random starting points from ngram_probabilites
+        possible_starting_points = list(ngrams_probs_dict[n].keys())
+        starting_point = random.choice(possible_starting_points)
+
+        return list(starting_point)
+
 
 
     def generate_tokens(self, tokens: list[str], n: int, max_tokens: int) -> list[str]:
@@ -162,22 +204,50 @@ class Ngrammer():
         generated_tokens: list[str]
             List of generated tokens.
         """
+        # n can not be larger than the list of tokens
+        if n > len(tokens):
+            raise Exception("n can not be larger than the amount of tokens in the *.tok file. \n" +
+                            "Try a smaller n or a *.tok file with more tokens.")
+
         # stores different ngrams: {n : {ngram_probabilites}}
         # e.g. {3 : trigram_probabilities, 2 : bigram_probabilities}
         ngrams_probs_dict = {}
         ngrams_probs_dict[n] = ngrammer.get_ngram_probabilities(tokens, n)
 
-        # get a random starting points from ngram_probabilites
-        possible_starting_points = list(ngrams_probs_dict[n].keys())
-        starting_point = random.choice(possible_starting_points)
-
         # create list to return from the starting point
-        generated_tokens = list(starting_point)
+        generated_tokens = self.get_starting_point(n, ngrams_probs_dict)
 
+        # set a max amount of failed suggestions as a fail safe (if no tokens can be generated, it could create an infinite loop)
+        # failed_suggestion_counter is reset each time a token is added.
+        max_failed_suggestions = 100
+        failed_suggestions_counter = 0
+        faulty_token = None
         # generate tokens until the desired amount of tokens is reached
-        while len(generated_tokens) < max_tokens:
+        while len(generated_tokens) < max_tokens and failed_suggestions_counter <= max_failed_suggestions:
+            # returns None if it is not possible to suggest a token
             next_token = self.suggest_next_token(generated_tokens, n, ngrams_probs_dict)
-            generated_tokens.append(next_token)
+
+            # if it was not possible to suggest a token OR if the next token was a previous faulty token,
+            # remove the last added token and try again.
+            if not next_token or next_token == faulty_token:
+                failed_suggestions_counter += 1
+                # only remove if there is anything to remove
+                if len(generated_tokens) > 0:
+                    faulty_token = generated_tokens.pop()
+                # set new starting point if all tokens were removed
+                else:
+                    faulty_token = next_token
+                    generated_tokens = self.get_starting_point(n, ngrams_probs_dict)
+            # if it was possible to suggest a valid token, append it to the list
+            else:
+                failed_suggestions_counter = 0
+                generated_tokens.append(next_token)
+
+        # if it was not possible to generated the max amount of tokens, raise an error
+        if failed_suggestions_counter > max_failed_suggestions:
+            raise Exception("Could not generate desired amount of tokens. \n" +
+                            f"Amount generated: {len(generated_tokens)}, amount desired: {max_tokens} \n" +
+                            "Maybe try a different *.tok file with more tokens, or try a smaller max_tokens.")
 
         return generated_tokens
 
@@ -185,8 +255,8 @@ class Ngrammer():
 if __name__ == "__main__":
     ngrammer = Ngrammer()
 
-    tokens = ngrammer.read_tok_file("test_files/kanker_wikipedia.tok")
-    #tokens = ngrammer.read_tok_file("test_files/test.tok")
+    #tokens = ngrammer.read_tok_file("test_files/kanker_wikipedia.tok")
+    tokens = ngrammer.read_tok_file("test_files/test.tok")
 
-    generated_tokens = ngrammer.generate_tokens(tokens, n=3, max_tokens=1000)
+    generated_tokens = ngrammer.generate_tokens(tokens, n=3, max_tokens=25000)
     print(generated_tokens)
