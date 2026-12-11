@@ -188,8 +188,7 @@ class Ngrammer():
         return list(starting_point)
 
 
-
-    def generate_tokens(self, tokens: list[str], n: int, max_tokens: int) -> list[str]:
+    def generate_tokens(self, tokens: list[str], n: int, max_tokens = 100) -> list[str]:
         """
         Generate *max_tokens* amount of tokens based on a list of tokens.  
         Uses calculated probabilities from ngram based on the list of tokens.  
