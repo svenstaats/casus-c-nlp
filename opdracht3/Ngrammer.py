@@ -7,9 +7,9 @@ from collections import Counter
 
 class Ngrammer():
     """
-    An n-gram language model wich takes a *.tok file, and can be trained 
-    for a user-specified value of *n* by cataloging which *n-1* tokens are followed 
-    by which final tokens, and with what probability. 
+    An n-gram language model wich trains on a *.tok file, with a user-specified 
+    value of *n*, by cataloging which *n-1* tokens are followed by which final tokens,
+    and with what probability. 
     Then, starting from an arbitrary beginning, this model can successively draw new 
     tokens based on the calculated probabilities.
     These generated tokens can be written to a new *.tok file.
