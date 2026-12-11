@@ -31,7 +31,7 @@ class Ngrammer():
 
     def get_ngram_counts(self, tokens: list[str], n: int) -> dict[tuple[str] : Counter[str:int]]:
         """
-        Count for each n-gram, which n-1 tokens are followed by which final tokens.
+        For each n-gram, get the counts of which final tokens follow which n-1 tokens.
 
         Parameters
         ----------
@@ -67,15 +67,17 @@ class Ngrammer():
         return ngram_counts
 
 
-    def get_ngram_probabilities(self, ngram_counts: dict[tuple[str] : Counter[str:int]]) -> dict[tuple[str] : dict[str:float]]:
+    def get_ngram_probabilities(self, tokens: list[str], n: int) -> dict[tuple[str] : dict[str:float]]:
         """
-        For each ngram, convert the counts into probabilites.  
+        For each n-gram, calculate the probabilities of which final tokens follow which n-1 tokens.
 
         Parameters
         ----------
-        ngram_counts: dict[tuple[str] : Counter[str:int]]  
-            For each n-1 tokens, a Counter counts the amount of a times a certain final token is found.  
-            e.g. tokens = ["1", "2", "3"] with n=3: {"1", "2" : Counter("3" : 1)}  
+        tokens: list[str]
+            List of tokens, as a list of strings.
+        
+        n: int
+            Amount of tokens to use in the ngram (e.g. n=2 bigram, n=3 trigram)
         
         Returns
         -------
@@ -83,7 +85,10 @@ class Ngrammer():
             For each n-1 tokens, a dict holds the probabilty for each possible final token.  
             e.g. {"1", "2" : Counter("3" : 1, "4" : 1)} returns: {"1", "2" : {"3" : 0.5, "4" : 0.5}}.  
         """
-        # new dict to return
+        # get the counts
+        ngram_counts = self.get_ngram_counts(tokens, n)
+
+        # new dict to return (stores the converted counts to probabilities)
         ngram_probabilities = {}
 
         for n_min_1_grams in ngram_counts:
@@ -101,6 +106,37 @@ class Ngrammer():
             ngram_probabilities[n_min_1_grams] = token_prob
 
         return ngram_probabilities
+
+
+    def suggest_next_token(self, generated_tokens, n, ngrams_probs_dict):
+        """
+        TODO
+        """
+        # get last n-1 amount of tokens, used to try suggest a next token
+        slice_idx = len(generated_tokens) - (n-1)
+        last_tokens = tuple(generated_tokens[slice_idx:])
+
+        # if there are possible tokens to suggest, suggest a one.
+        next_possible_tokens = ngrams_probs_dict[n].get(last_tokens)
+        if next_possible_tokens:
+            possible_tokens = list(next_possible_tokens.keys())
+            probabilites = list(next_possible_tokens.values())
+            # get a random token from the possible tokens, using the probabilities as weights
+            next_token = random.choices(possible_tokens, weights=probabilites)[0]
+            return next_token
+
+        # backoff method
+        # if no token could be suggested, use a lesser n-gram (e.g. bigram instead of trigram) to try next loop.
+        else:
+            # n can not be less than 2 (bigram is minimum)
+            if n-1 < 2:
+                # TODO als dit gebeurd, kan de laatst toegevoegde token beter verwijderd worden, en dan opnieuw proberen.
+                raise Exception("n can not be less than 2 (bigram is minimum)")
+            # only create the lesser n-gram if it doesnt already exist
+            if not ngrams_probs_dict.get(n-1):
+                ngrams_probs_dict[n-1] = ngrammer.get_ngram_probabilities(tokens, n-1)
+            # try again with the lesser n-gram
+            return self.suggest_next_token(tokens, n-1, ngrams_probs_dict)
 
 
     def generate_tokens(self, tokens: list[str], n: int, max_tokens: int) -> list[str]:
@@ -126,14 +162,13 @@ class Ngrammer():
         generated_tokens: list[str]
             List of generated tokens.
         """
-
-        ngram_probs_dict = {}
-        ngram_counts = ngrammer.get_ngram_counts(tokens, n)
-        ngram_probabilities = ngrammer.get_ngram_probabilities(ngram_counts)
-        ngram_probs_dict[n] = ngram_probabilities
+        # stores different ngrams: {n : {ngram_probabilites}}
+        # e.g. {3 : trigram_probabilities, 2 : bigram_probabilities}
+        ngrams_probs_dict = {}
+        ngrams_probs_dict[n] = ngrammer.get_ngram_probabilities(tokens, n)
 
         # get a random starting points from ngram_probabilites
-        possible_starting_points = list(ngram_probabilities.keys())
+        possible_starting_points = list(ngrams_probs_dict[n].keys())
         starting_point = random.choice(possible_starting_points)
 
         # create list to return from the starting point
@@ -141,34 +176,7 @@ class Ngrammer():
 
         # generate tokens until the desired amount of tokens is reached
         while len(generated_tokens) < max_tokens:
-            # get slice index, used to get last n amount of tokens
-            slice_idx = len(generated_tokens) - (n-1)
-            # get last n amount of tokens
-            last_n_tokens = tuple(generated_tokens[slice_idx:])
-
-            # BACKOFF METHOD
-            # TODO hier meer uitleg en netter maken (en verbeteren waar mogelijk)
-            # TODO counts methode in probabilty stoppen, zodat er voor het maken van de probabilites maar 1 methode gebruikt hoeft te worden.
-            next_possible_tokens = None
-            loop_counter = 0
-            while not next_possible_tokens:
-                n_to_try = n - loop_counter
-                if ngram_probs_dict[n_to_try].get(last_n_tokens):
-                    next_possible_tokens = ngram_probs_dict[n_to_try].get(last_n_tokens)
-                    possible_tokens = list(next_possible_tokens.keys())
-                    probabilites = list(next_possible_tokens.values())
-                    next_token = random.choices(possible_tokens, weights=probabilites)[0]
-
-                else:
-                    if n_to_try-1 < 1:
-                        # TODO als dit gebeurd, kan de laatst toegevoegde token beter verwijderd worden, en dan opnieuw proberen.
-                        raise Exception("n kan niet kleiner zijn dan 1 (minimaal bigram)")
-                    print("Backoff used!")
-                    ngram_counts = ngrammer.get_ngram_counts(tokens, n_to_try-1)
-                    ngram_probs_dict[n_to_try-1] = ngrammer.get_ngram_probabilities(ngram_counts)
-
-                loop_counter += 1
-
+            next_token = self.suggest_next_token(generated_tokens, n, ngrams_probs_dict)
             generated_tokens.append(next_token)
 
         return generated_tokens
@@ -180,5 +188,5 @@ if __name__ == "__main__":
     tokens = ngrammer.read_tok_file("test_files/kanker_wikipedia.tok")
     #tokens = ngrammer.read_tok_file("test_files/test.tok")
 
-    generated_tokens = ngrammer.generate_tokens(tokens, n=3, max_tokens=100)
+    generated_tokens = ngrammer.generate_tokens(tokens, n=3, max_tokens=1000)
     print(generated_tokens)
