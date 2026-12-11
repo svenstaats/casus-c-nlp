@@ -1,11 +1,19 @@
 """
-TODO
+An n-gram language model which can generate a new *.tok file from a *.tok file.
 """
 import random
 from collections import Counter
 
 
 class Ngrammer():
+    """
+    An n-gram language model wich takes a *.tok file, and can be trained 
+    for a user-specified value of *n* by cataloging which *n-1* tokens are followed 
+    by which final tokens, and with what probability. 
+    Then, starting from an arbitrary beginning, this model can successively draw new 
+    tokens based on the calculated probabilities.
+    These generated tokens can be written to a new *.tok file.
+    """
     def read_tok_file(self, path: str) -> list[str]:
         """
         Read a *.tok file. Yields each line as a list of tokens.
@@ -150,7 +158,7 @@ class Ngrammer():
                 return None
             # only create the lesser n-gram if it doesnt already exist
             if not ngrams_probs_dict.get(n-1):
-                ngrams_probs_dict[n-1] = ngrammer.get_ngram_probabilities(generated_tokens, n-1)
+                ngrams_probs_dict[n-1] = self.get_ngram_probabilities(generated_tokens, n-1)
             # try again with the lesser n-gram
             return self.suggest_next_token(generated_tokens, n-1, ngrams_probs_dict)
 
@@ -212,7 +220,7 @@ class Ngrammer():
         # stores different ngrams: {n : {ngram_probabilites}}
         # e.g. {3 : trigram_probabilities, 2 : bigram_probabilities}
         ngrams_probs_dict = {}
-        ngrams_probs_dict[n] = ngrammer.get_ngram_probabilities(tokens, n)
+        ngrams_probs_dict[n] = self.get_ngram_probabilities(tokens, n)
 
         # create list to return from the starting point
         generated_tokens = self.get_starting_point(n, ngrams_probs_dict)
@@ -252,11 +260,23 @@ class Ngrammer():
         return generated_tokens
 
 
-if __name__ == "__main__":
-    ngrammer = Ngrammer()
+    def write_generated_tok_file(self, generated_tokens: list[str], filepath: str) -> None:
+        """
+        Write a list of generated tokens to a file.  
+        Every 30 tokens an enter is written.  
 
-    #tokens = ngrammer.read_tok_file("test_files/kanker_wikipedia.tok")
-    tokens = ngrammer.read_tok_file("test_files/test.tok")
-
-    generated_tokens = ngrammer.generate_tokens(tokens, n=3, max_tokens=25000)
-    print(generated_tokens)
+        Parameters
+        ----------
+        generated_tokens: list[str]
+            List of the generated tokens.
+        
+        filepath: str
+            Path to the *.tok file to write.
+        """
+        with open(mode = "w", file = filepath, encoding = "utf-8") as file:
+            step = 30
+            for i in range(0, len(generated_tokens), step):
+                tokens_list = generated_tokens[i : i+step]
+                tokens_string = ",".join(tokens_list)
+                file.write(tokens_string)
+                file.write("\n")
