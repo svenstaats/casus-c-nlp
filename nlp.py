@@ -1,0 +1,623 @@
+"""
+Contains Tokenizer class, used for creating tokens from text, and text from tokens.
+"""
+
+import re
+import math
+from collections import Counter
+from typing import Generator
+
+from tomlkit import document
+
+
+class Tokenizer():
+    """
+    Can be used to:
+     - Create create tokens from a text file using byte pair encoding. The tokens and the values in a *.enc files.
+     - Encode a text file into a new *.tok files using *.enc files.
+     - Decode a *.tok file into a new text file using *.enc files.
+    """
+    # used in bpe to skip pairs with non word characters (spaces, punctuation, etc.)
+    non_word_char_pattern = re.compile(r"\W+") # plus means one or more characters
+    # used to get tokens from *.enc files
+    # matches characters surrounded by double quotes. .strip("\"") does not work because it is greedy
+    token_pattern = re.compile(r"\"+?(.+)\"+?")
+
+    def read_text_file(self, path: str) -> Generator[str, None, None]:
+        """
+        Read a text file. Yield each line as a string.
+        
+        Parameters
+        ----------
+        path : string
+            Path to the file, as string.
+
+        Yields
+        ------
+        line : str
+            Each line in the file, as string.
+        """
+        with open(mode = "r", file = path, encoding = "utf-8") as file:
+            for line in file:
+                line = line.strip()
+                yield line
+
+
+    def bpe(self, lines: list[str], max_tokens = 100, min_pair_freq = 2) -> list[str]:
+        """
+        Create a list of tokens from lines of text using byte pair encoding.
+        The tokens are case insensitive (all is converted to lower case).
+
+        Tokens are initialized from each unique character in the lines.  
+        Then tokens are added from frequent pairs of tokens.  
+        Tokens are added until:
+        - The amount of tokens reaches **max_tokens** (default = 100).  
+         OR 
+        - The most common pair is less then **min_pair_freq** (default = 2).
+
+        Parameters
+        ----------
+        lines : list[str]
+            Lines of text, as a list of strings
+        max_tokens : int
+            Maximum amount of tokens bpe is allowed to make. Default = 100.
+        min_pair_freq : int
+            Minimum amount of times a pair needs to be found for it to be allowed to be token. Default = 2.
+        
+        Returns
+        -------
+        tokens : list[str]
+            List of (unique) tokens, as strings.
+        """
+        # initialize and splits and tokens
+        intial_splits = []
+        initial_tokens = []
+
+        # for each char in each line:
+        for line in lines:
+            for char in list(line):
+                char = char.lower()
+                # add char to splits
+                intial_splits.append(char)
+                # add char to tokens IF max_tokens is not reached AND it's not already in the tokens list
+                # list is used instead of a set, because order matters for the *.enc files.
+                if len(initial_tokens) < max_tokens and not char in initial_tokens:
+                    initial_tokens.append(char)
+
+        # combine pairs until:
+        # - max_tokens is reached 
+        # OR 
+        # - the most common pair is less then min_pair_freq
+        tokens = self.combine_pairs(intial_splits, initial_tokens, max_tokens, min_pair_freq)
+
+        return tokens
+
+
+    def combine_pairs(self, splits: list[str], tokens: list[str], max_tokens = 100, min_pair_freq = 2) -> list[str]:
+        """
+        Combine pairs of splits.  
+        The most common pair is added to tokens.  
+        The splits are then updated based on the new list of tokens.  
+
+        This is repeated until:
+         - The amount of tokens reaches **max_tokens** (default 100).  
+         OR 
+         - The most common pair is less then **min_pair_freq** (default 2).
+
+        A frequency of 1 (or less) would make everything pair together if max_tokens allows it.
+        
+        Parameters
+        ----------
+        splits : list[str]
+            List of splits, as strings. Each split should be a token.
+        tokens : list[str]
+            List of unique tokens, as strings.
+        max_tokens : int
+            Maximum amount of tokens bpe is allowed to make. Default = 100.
+        min_pair_freq : int
+            Minimum amount of times a pair needs to be found for it to be allowed to be token. Default = 2.
+
+        Returns
+        -------
+        tokens : list[str]
+            List of (unique) tokens, as strings.
+        """
+        # return if the amount of tokens is at the max
+        if len(tokens) >= max_tokens:
+            return tokens
+
+        # create pairs of each split, with the frequency of each pair
+        pair_frequencies = Counter()
+        for i in range(0, len(splits)-1):
+            # get frequencies of each split
+            pair = splits[i] + splits[i+1]
+            # pairs should not have non word characters in them, so skip these pairs
+            # non word characters are stuff like spaces or punctation.
+            if re.search(self.non_word_char_pattern, pair):
+                continue
+            pair_frequencies[pair] += 1
+
+        most_common_value = pair_frequencies.most_common(1)[0][0]
+        most_common_freq = pair_frequencies.most_common(1)[0][1]
+
+        # return if no more pairs are allowed to combine
+        if most_common_freq < min_pair_freq:
+            return tokens
+
+        # add new token
+        tokens.append(most_common_value)
+        # make a new updated list of splits taking the new token into consideration
+        splits = self.update_splits(splits, most_common_value)
+
+        # continue pairing until max_tokens is reached or until the most common pair is less then min_pair_freq
+        return self.combine_pairs(splits, tokens, max_tokens, min_pair_freq)
+
+
+    def update_splits(self, splits: list[str], new_token: str) -> list[str]:
+        """
+        Update a list of splits (strings), based on a new token. 
+        Checks for each pair of splits, if they are the new token.
+        If there is any pair of splits that is the new token, these splits are combined.
+
+        Parameters
+        ----------
+        splits : list[str]
+            List of splits, as strings. Each split should be a token.
+        new_tokens : str
+            The new token, as a string.
+        
+        Returns
+        -------
+        new_splits : list[str]
+            A new list of splits taking the new token into consideration.
+        """
+        # empty list to append new splits to
+        new_splits = []
+
+        # if splits are combined, the split on the next iteration should be skipped
+        skip_split = False
+
+        for i in range(0, len(splits)):
+            # if a new pair was made last iteration using this split, it should be skipped
+            if skip_split:
+                skip_split = False
+                continue
+
+            # if next split is out of index, stop
+            if i+1 >= len(splits):
+                new_splits.append(splits[i])
+                return new_splits
+
+            # create pair of current split with the next split
+            pair = splits[i] + splits[i+1]
+
+            # if the pair is the token, add the new pair to the new splits list
+            if pair == new_token:
+                new_splits.append(pair)
+                # next split is already used, so skip it
+                skip_split = True
+            # if pair is not the new token, dont do anything the pair and just add the split to the new list
+            else:
+                new_splits.append(splits[i])
+                skip_split = False
+
+        return new_splits
+
+
+    def write_enc_file(self, txt_file: str, enc_file: str, max_tokens = 100, min_pair_freq = 2) -> None:
+        """
+        Get the tokens from a text file, and write these tokens in a *.enc file.
+        The *.enc file is tab seperated. 
+        The first column contains the values, the second column contains the corresponding tokens.
+        The tokens are case insensitive (all is converted to lower case).
+
+        Parameters
+        ----------
+        txt_file : string
+            Path to the text file as string, to create the *.enc file from.
+        enc_file : string
+            Path of the file with tokens (*.enc file) to create, as string.
+        max_tokens : int
+            Maximum amount of tokens allowed in the *.enc file. Default = 100.
+        min_pair_freq : int
+            Minimum amount of times a pair needs to be found for it to be allowed to be token. Default = 2.
+        """
+        # stores tokens and initial splits
+        lines = self.read_text_file(txt_file)
+
+        # create pairs where possible, based on user desired minimum
+        tokens = self.bpe(lines = lines,
+                          max_tokens = max_tokens, 
+                          min_pair_freq = min_pair_freq)
+
+        with open(mode = "w", file = enc_file, encoding = "utf-8") as file:
+            for i, token in enumerate(tokens):
+                file.write(f"{i}\t\"{token}\"\n")
+
+
+    def read_enc_file(self, enc_file: str) -> Generator[tuple[str, str], None, None]:
+        """
+        Yield each value, token for each line in a *.enc file.
+        The *.enc file has to be tab seperated. 
+        The first column has to contain the values, and the second column has to contain the corresponding tokens.
+
+
+        Parameters
+        ----------
+        enc_file : string
+            Path to the file with tokens (*.enc file) to read, as string.
+        
+        Yields
+        ------
+        Each value (string), token (string) for each line in the *.enc file.
+
+        """
+        with open(mode = "r", file = enc_file, encoding = "utf-8") as file:
+            for line in file:
+                # this assumes that the enc file is ordered, starting at zero
+                line = line.strip().split("\t")
+                value = line[0]
+                token_matchgroups = re.search(self.token_pattern, line[1])
+                token = token_matchgroups[1]
+                yield value, token
+
+
+    def write_tok_file(self, txt_file: str, enc_file: str, tok_file: str) -> None:
+        """
+        Encode a text file based on the tokens in a *.enc file, and write the encoded output in a *.tok file.
+        The tokens are case insensitive (all text is converted to lower case).
+
+        Parameters
+        ----------
+        txt_file: str
+            Path to the text file as string, to create the *.tok file from.
+        enc_file: str
+            Path to the file with tokens (*.enc file) to read, as string.
+            The *.enc file is tab seperated. The first column contains the values, the second column contains the corresponding tokens.
+        tok_file: str
+            Path to the encoded file (*.tok file) to create, as string.
+        """
+        # dict to add the found tokens to
+        enc_tokens = {token : value for value, token in self.read_enc_file(enc_file)}
+
+        # used for updating splits
+        tokens = list(enc_tokens.keys())
+
+        token_line_counter = 0
+        with open(mode = "w", file = tok_file, encoding = "utf-8") as file:
+
+            lines = self.read_text_file(txt_file)
+            for line in lines:
+                # if line is empty, write an empty line and continue early
+                if line == "":
+                    file.write("\n")
+                    continue
+
+
+                splits = self.tokenize_document(line, tokens)
+
+
+                # get value of each token
+                values = [enc_tokens[split] for split in splits]
+                # seperate values with a comma
+                values_string = ",".join(values)
+                file.writelines(values_string)
+                file.write("\n")
+
+
+    def decode_tok_file(self, txt_file: str, enc_file: str, tok_file: str) -> None:
+        """
+        Decode a *.tok file using the tokens in a *.enc file. Write the decoded text in a new text file.
+
+        Parameters
+        ----------
+        txt_file: str
+            Path to the text file to create, as string.
+        enc_file: str
+            Path to the file with tokens (*.enc file) to read, as string.
+            The *.enc file is tab seperated. The first column contains the values, the second column contains the corresponding tokens.
+        tok_file: str
+            Path to the encoded file (*.tok file) to read and decode, as string.
+        """
+        # dict to add the found tokens to
+        enc_tokens = {value : token for value, token in self.read_enc_file(enc_file)}
+
+        # list of list of tokens from each line in the tok file
+        # this way each line can be seperated by an enter, same as the original text file
+        found_tokens = []
+        with open(mode = "r", file = tok_file, encoding = "utf-8") as file:
+            for line in file:
+                values = line.strip().split(",")
+
+                # convert values to tokens, and append the list of tokens to the list
+                found_tokens.append(enc_tokens[value] for value in values)
+
+
+        with open(mode = "w", file = txt_file, encoding = "utf-8") as file:
+            for token_list in found_tokens:
+                file.writelines(token_list)
+                file.write("\n")
+
+
+    def tokenize_document(self, document, tokens):
+        """
+        Tokenize a document based on a list of tokens by applying the existing byte-pair encoding.
+
+        Parameters
+        ----------
+        document: string, the document to tokenize
+        tokens: list[string], list of tokens from the vocabulary
+
+        Returns
+        -------
+        list[string], the document represented as a list of tokens.
+        """
+        # Convert the document to lowercase and split into individual characters
+        splits = list(document.lower())
+    
+        # Combine neighbouring elements that match a token in the vocabulary
+        for token in tokens:
+            if len(token) > 1:
+                splits = self.update_splits(splits, token)
+    
+        return splits
+
+class BagOfWords():
+    """
+    Generate Bag-of-Words representations of documents using multi-hot, frequency and TF-IDF encoding.
+    """
+
+    def __init__(self):
+        """
+        Initialize the BagOfWords object with a Tokenizer object.
+        """
+        self.tokenizer = Tokenizer()
+
+    def create_vocabulary(self, files, max_tokens = 1000):
+        """
+        Create a shared vocabulary from one or more text files using byte-pair encoding.
+
+        Parameters
+        ----------
+        files: list[string], paths to the input text files
+        max_tokens: integer, maximum number of tokens in the vocabulary, default is 1000
+
+        Returns
+        -------
+        List[string]: list of tokens in the shared vocabulary
+        """
+        documents = []
+
+        # Collect documents from all input files
+        for file in files:
+            documents.extend(self.tokenizer.read_text_file(file))
+
+        # Create a shared vocabulary using byte-pair encoding
+        tokens = self.tokenizer.bpe(documents, max_tokens = max_tokens)
+
+        return tokens
+
+    
+    def multi_hot_encoding(self, document, tokens):
+        """
+        Generate a multi-hot encoding of a document based on the presence of tokens from the vocabulary.
+
+        Parameters
+        ----------
+        document: string, the document to encode
+        tokens: list[string], list of tokens from the vocabulary
+
+        Returns
+        -------
+        list[integer], a list of numbers where 1 indicates that a token is present and 0 indicates that a token is not present. 
+        """
+        splits = self.tokenizer.tokenize_document(document, tokens)
+
+        # Check whether each token from the vocabulary occurs in the document
+        encoding = [1 if token in splits else 0 for token in tokens]
+
+        return encoding
+
+    
+    def frequency_encoding(self, document, tokens):
+        """
+        Generate a frequency encoding of a document based on the number of occurrences of each token.
+
+        Parameters
+        ----------
+        document: string, the document to encode
+        tokens: list[string], list of tokens from the vocabulary
+
+        Returns
+        -------
+        list[integer], number of occurrences of each token from the vocabulary in the document
+        """
+        splits = self.tokenizer.tokenize_document(document, tokens)
+
+        # Count the occurrences of each token in the document
+        counter = Counter(splits)
+
+        # Store the frequencies in the same order as the vocabulary
+        encoding = [counter[token] for token in tokens]
+
+        return encoding
+
+    def token_frequency(self, document, tokens):
+        """
+        Calculate the relative frequency of each vocabulary token in a document
+
+        Parameters
+        ----------
+        document: string, the document to encode
+        tokens: list[string], list of tokens from the vocabulary
+
+        Returns
+        -------
+        list[float], relative frequencies of the tokens in the document
+                     returns a list of zeroes if no vocabulary tokens are present
+        """
+        frequencies = self.frequency_encoding(document, tokens)
+
+        total_tokens = sum(frequencies)
+
+        # Prevent division by zero
+        if total_tokens == 0:
+            return [0] * len(tokens)
+
+        # Divide each token frequency by the total number of counted tokens
+        token_frequencies = [freq / total_tokens for freq in frequencies]
+
+        return token_frequencies
+    
+
+    def inverse_document_frequency(self, documents, tokens):
+        """
+        Calculate the inverse document frequency (IDF) of each token based on all documents in the corpus.
+
+        Parameters
+        ----------
+        documents: list[string], list of all documents in the corpus
+        tokens: list[string], list of tokens from the vocabulary
+
+        Returns
+        -------
+        list[float], IDF values for each token in the vocabulary
+        """
+
+        total_documents = len(documents)
+        
+        document_frequencies = Counter()
+
+        # Count the number of documents in which each token is present
+        for document in documents:
+
+            # Use a set to count each token only once per document
+            splits = set(self.tokenizer.tokenize_document(document, tokens))
+            document_frequencies.update(splits)
+
+        # Calculate IDF values using smoothing to prevent division by zero
+        idf = [math.log((total_documents + 1) / (document_frequencies[token] + 1)) for token in tokens]
+
+        return idf
+
+    def tf_idf_encoding(self, document, tokens, idf):
+        """
+        Generate a TF-IDF encoding of a document by combining token frequency and inverse document frequency
+
+        Parameters
+        ----------
+        document: string, the document to encode
+        tokens: list[string], list of tokens from the vocabulary
+        idf: list[float], previously calculated IDF values for the vocabulary
+
+        Returns
+        -------
+        list[float], TF-IDF values for each token in the vocabulary
+        """
+        tf = self.token_frequency(document, tokens)
+
+        # Multiply each token frequency by its corresponding IDF value
+        tf_idf = [tf_value * idf_value for tf_value, idf_value in zip(tf, idf)]
+
+        return tf_idf
+
+    def write_bow_file(self, txt_file, bow_file, tokens, encoding_type, idf = None):
+        """
+        Encode each document from a text file using the selected encoding type and save the results in a .bow file.
+
+        Parameters
+        ----------
+        txt_file: string, path to the input text file
+        bow_file: string, path to the output .bow file
+        tokens: list[string], list of tokens from the vocabulary
+        encoding_type: string, encoding type to use: multi-hot, frequency or tf-idf
+        idf: list[float] or None, IDF values required for TF-IDF encoding. Default is None
+
+        Raises
+        ------
+        ValueError: if the encoding type is invalid or if TF-IDF encoding is selected without providing IDF values
+        """
+        # Validate the selected encoding type
+        if encoding_type not in ['multi-hot', 'frequency', 'tf-idf']:
+            raise ValueError("Invalid encoding type. Choose from 'multi-hot', 'frequency', or 'tf-idf'.")
+
+        # Check if IDF values are provided for TF-IDF encoding
+        if encoding_type == 'tf-idf' and idf is None:
+            raise ValueError("IDF values must be provided for tf-idf encoding.")
+        
+        with open(bow_file, 'w', encoding='utf-8') as file:
+            documents = self.tokenizer.read_text_file(txt_file)
+
+            # Encode each document using the selected encoding type
+            for document in documents:
+                if encoding_type == 'multi-hot':
+                    encoding = self.multi_hot_encoding(document, tokens)
+
+                elif encoding_type == 'frequency':
+                    encoding = self.frequency_encoding(document, tokens)
+
+                elif encoding_type == 'tf-idf':
+
+                    encoding = self.tf_idf_encoding(document, tokens, idf)
+
+                # Write each encoded document as a single comma-separated line
+                file.write(",".join(str(value) for value in encoding) + "\n")
+
+    def process_files(self, files, encoding_type, max_tokens = 1000, tokens = None):
+        """
+        Process one or more text files using a shared vocabulary and generate a separate .bow file for each input file.
+
+        Parameters
+        ----------
+        files: list[string], paths to the input text files
+        encoding_type: string, encoding type to use: multi-hot, frequency or tf-idf
+        max_tokens: integer, maximum number of tokens when creating a new vocabulary, default is 1000
+        tokens: list[string] or None, tokens from an existing vocabulary, if None, a new vocabulary is created. Default is None.
+        """
+        # Create a new vocabulary or reuse an existing vocabulary
+        if tokens is None:
+            print("Creating vocabulary...", flush=True)
+            tokens = self.create_vocabulary(files, max_tokens)
+            print(f"Vocabulary created with {len(tokens)} tokens.", flush=True)
+        else: 
+            print(f"Reusing vocabulary with {len(tokens)} tokens.", flush=True)
+
+        # Save the shared vocabulary in an .enc file
+        enc_file = files[0].rsplit(".", 1)[0] + "_" + encoding_type + ".enc"
+        self.save_vocabulary(tokens, enc_file)
+
+        idf = None
+
+        # Calculate the IDF values across all documents if TF-IDF is selected
+        if encoding_type == 'tf-idf':
+            documents = []
+
+            for file in files:
+                documents.extend(self.tokenizer.read_text_file(file))
+
+            print("Calculating IDF values...", flush=True)
+            idf = self.inverse_document_frequency(documents, tokens)
+            print("IDF values calculated.", flush=True)
+
+        # Generate a separate .bow file for each input file
+        for file in files:
+            bow_file = file.rsplit('.', 1)[0] + "_" + encoding_type + ".bow"
+
+            print(f"Encoding {file}...", flush=True)
+            self.write_bow_file(file, bow_file, tokens, encoding_type, idf)
+            print(f"Encoded {file} to {bow_file}.", flush=True)
+
+    def save_vocabulary(self, tokens, enc_file):
+        """
+        Save the vocabulary and corresponding token indices in a tab-separated .enc file
+
+        Parameters
+        ----------
+        tokens: list[string], list of tokens from the vocabulary
+        enc_file: string, path to the output .enc file
+        """
+        with open(enc_file, 'w', encoding='utf-8') as file:
+
+            # Write each token with its corresponding index
+            for i, token in enumerate(tokens):
+                file.write(f'{i}\t"{token}"\n')

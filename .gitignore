@@ -223,3 +223,16 @@ __marimo__/
 .streamlit/secrets.toml
 .Rproj.user
 *.Rproj
+.Rhistory
+
+# Generated datafiles
+*.xml.dump
+cancer.txt
+non_cancer.txt
+*.bow
+
+# Temporary test files
+/opdracht2/test*.txt
+/opdracht2/test*.enc
+/opdracht2/test_bow.py
+
