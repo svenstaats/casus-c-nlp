@@ -32,7 +32,8 @@ class Ngrammer():
         with open(mode = "r", file = path, encoding = "utf-8") as file:
             for line in file:
                 line_tokens = line.strip().split(",")
-                tokens.extend(line_tokens)
+                if line_tokens != [""]:
+                    tokens.extend(line_tokens)
 
         return tokens
 

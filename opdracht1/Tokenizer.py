@@ -328,8 +328,10 @@ class Tokenizer():
             for line in file:
                 values = line.strip().split(",")
 
-                # convert values to tokens, and append the list of tokens to the list
-                found_tokens.append(enc_tokens[value] for value in values)
+                # only convert for non empty lines
+                if values != [""]:
+                    # convert values to tokens, and append the list of tokens to the list
+                    found_tokens.append(enc_tokens[value] for value in values)
 
 
         with open(mode = "w", file = txt_file, encoding = "utf-8") as file:
