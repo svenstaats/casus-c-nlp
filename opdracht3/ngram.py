@@ -4,10 +4,10 @@ Implements Ngrammer class as a cmd line tool. See help options "-h" or "--help" 
 
 if __name__ == "__main__":
     import argparse
-    from Ngrammer import Ngrammer
+    from nlp import Ngrammer
 
     # create parsers
-    parser = argparse.ArgumentParser(prog="python ngram.py",
+    parser = argparse.ArgumentParser(prog="python -m opdracht3.ngram",
                                      description="""
                                      An n-gram language model wich trains on a *.tok file, with a user-specified 
                                      value of *n*, by cataloging which *n-1* tokens are followed by which final tokens,
