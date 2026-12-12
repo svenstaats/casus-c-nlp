@@ -10,7 +10,7 @@ if __name__ == "__main__":
 
     # https://docs.python.org/3/library/argparse.html#subcommands
     # create top level parsers
-    top_parser = argparse.ArgumentParser(prog="python tokenize.py")
+    top_parser = argparse.ArgumentParser(prog="python -m opdracht1.tokenize")
     subparsers = top_parser.add_subparsers(help="Subcommands")
 
     # create individual subparsers
