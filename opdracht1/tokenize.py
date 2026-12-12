@@ -4,7 +4,7 @@ Implements Tokenizer class as a cmd line tool. Contains help options "-h" or "--
 
 if __name__ == "__main__":
     import argparse
-    from Tokenizer import Tokenizer
+    from nlp import Tokenizer
 
     tokenizer = Tokenizer()
 

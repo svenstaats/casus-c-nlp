@@ -7,7 +7,7 @@ import math
 from collections import Counter
 from typing import Generator
 
-from tomlkit import document
+from sklearn.neural_network import MLPClassifier
 
 
 class Tokenizer():
@@ -621,3 +621,236 @@ class BagOfWords():
             # Write each token with its corresponding index
             for i, token in enumerate(tokens):
                 file.write(f'{i}\t"{token}"\n')
+
+
+class Embedding():
+    """
+    Generate token embeddings using Continuous Bag-of-Words (CBOW)
+    """
+
+    def __init__(self):
+        """
+        Initialize Tokenizer to reuse existing tokenization methods.
+        """
+        self.tokenizer = Tokenizer()
+
+    def read_tok_file(self, tok_file):
+        """
+        Read a .tok file and convert the token indices to integers
+
+        Parameters
+        ----------
+        tok_file: string, path to the input .tok file
+
+        Returns
+        -------
+        list[list[integer]], list of documents where each document is represented as a list of token indices
+        """
+
+        documents = []
+
+        with open(tok_file, 'r', encoding='utf-8') as file:
+            for line in file:
+                line = line.strip()
+
+                # Skip empty lines
+                if not line:
+                    continue
+
+                # Split the line and convert the token indices to integers
+                tokens = [int(token) for token in line.split(',')]
+
+                # Store each document as a separate list
+                documents.append(tokens)
+
+            return documents
+
+    def create_context_windows(self, documents, n):
+        """
+        Create context windows and corresponding target tokens for CBOW
+
+        Parameters
+        ----------
+        documents: list[list[integer]], list of documents containing token indices
+        n: integer, number of context tokens on each side of the target token
+
+        Returns
+        -------
+        list[tuple[list[integer], integer]], list of context windows and their corresponding target tokens.
+        """
+        windows = []
+
+        for document in documents:
+
+            # Only use tokens with a complete context window
+            for i in range(n, len(document) - n):
+
+                # Select n tokens to the left and right of the target token
+                left_context = document[i - n : i]
+                right_context = document[i + 1 : i + n + 1]
+
+                # Add the left and right context
+                context = left_context + right_context
+                target = document[i]
+
+                # Add context and target token to the list windows
+                windows.append((context, target))
+
+        return windows
+
+    def multi_hot_encoding_cbow(self, context, vocabulary_size):
+        """
+        Generate a multi-hot encoding of the context tokens
+        
+        Parameters
+        ----------
+        context: list[integer], list of token indices in the context
+        vocabulary_size: integer, number of tokens in the vocabulary
+
+        Returns
+        -------
+        list[integer], multi-hot encoding of the context
+        """
+        # Initialize the encoding with zeroes
+        encoding = [0] * vocabulary_size
+
+        # Set the value to 1 for each token present in the context
+        for token in context:
+            encoding[token] = 1
+
+        return encoding
+
+    def create_training_data(self, documents, n, vocabulary_size):
+        """
+        Create input data and target labels for training the CBOW model
+        
+        Parameters
+        ----------
+        documents: list[list[integer]], list of documents containing token indices
+        n: integer, number of context tokens on each side of the target token
+        vocabulary_size: integer, number of tokens in the vocabulary
+
+        Returns
+        -------
+        tuple[list[list[integer]], list[integer]], multi-hot encoded contexts and corresponding target tokens
+        """
+        windows = self.create_context_windows(documents, n)
+
+        x = []
+        y = []
+
+        for context, target in windows:
+
+            # Convert the context to a multi-hot encoding
+            encoding = self.multi_hot_encoding_cbow(context, vocabulary_size)
+
+            # Store the encoded context and corresponding target token
+            x.append(encoding)
+            y.append(target)
+
+        return x, y
+
+    def train_model(self, x, y, hidden_neurons): 
+        """
+        Train a CBOW model using a neural network with one hidden layer
+
+        Parameters
+        ----------
+        x: list[list[integer]], multi-hot encoded contexts
+        y: list[integer], corresponding target tokens
+        hidden_neurons: integer, number of neurons in the hidden layer
+
+        Returns
+        -------
+        MLPClassifier, trained CBOW model
+        """
+        # Initialize the classifier with one hidden layer
+        model = MLPClassifier(
+            hidden_layer_sizes=(hidden_neurons,),
+            random_state=42
+        )
+
+        # Train the classifier using the contexts and target tokens
+        model.fit(x, y)
+
+        return model
+
+    def get_embedding(self, model):
+        """
+        Extract the embedding vectors from the trained CBOW model
+
+        Parameters
+        ----------
+        model: MLPClassifier, trained CBOW model
+
+        Returns
+        -------
+        dict[integer, list[float]], token indices and their corresponding embedding vectors
+        """
+        embeddings = {}
+
+        # Retrieve the weights between the hidden and output layer
+        weights = model.coefs_[1]
+
+        if len(model.classes_) <3:
+            raise ValueError("At least three target classes are required")
+
+        # Retrieve the embedding vector for each target token
+        for i, token in enumerate(model.classes_):
+            embeddings[int(token)] = weights[:, i].tolist()
+
+        return embeddings
+
+    def save_embeddings(self, embeddings, emb_file):
+        """
+        Save the token indices and corresponding embedding vectors in a .emb file
+        
+        Parameters
+        ----------
+        embeddings: dict[integer, list[float]], token indices and their corresponding embedding vectors
+        emb_file: string, path to the output .emb file
+        """
+        with open(emb_file, 'w', encoding='utf-8') as file:
+            
+            for token, vector in embeddings.items():
+
+                # Convert the embedding values to comma-separated strings
+                values = ",".join(str(value) for value in vector)
+
+                # Write the token index and corresponding embedding vector
+                file.write(f"{token}\t{values}\n")
+
+    def process_file_cbow(self, tok_file, enc_file, n, hidden_neurons):
+        """
+        Process a .tok file, train a CBOW model and save the embeddings in a .emb file
+
+        Parameters
+        ----------
+        tok_file: string, path to the input .tok file
+        enc_file: string, path to the corresponding vocabulary file
+        n: integer, number of context tokens on each side of the target token
+        hidden_neurons: integer, number of neurons in the hidden layer
+        """
+        # Read the vocabulary and determine its size
+        tokens = [token for index, token in self.tokenizer.read_enc_file(enc_file)]
+        vocabulary_size = len(tokens)
+
+        # Read the tokenized documents
+        documents = self.read_tok_file(tok_file)
+
+        # Create the training data
+        print("Creating training data...", flush=True)
+        x, y = self.create_training_data(documents, n, vocabulary_size)
+
+        # Train the CBOW model
+        print("Training CBOW model...", flush=True)
+        model = self.train_model(x, y, hidden_neurons)
+
+        # Extract the embedding vectors
+        embeddings = self.get_embedding(model)
+
+        # Create the output filename and save the embeddings
+        emb_file = tok_file.rsplit('.', 1)[0] + f"_n{n}_h{hidden_neurons}.emb"
+        self.save_embeddings(embeddings, emb_file)
+
+        print(f"Embeddings saved to {emb_file}.", flush=True)
