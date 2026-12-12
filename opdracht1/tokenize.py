@@ -66,4 +66,5 @@ if __name__ == "__main__":
     keys_for_args = list(kwargs_dict.keys())[0:-1]
     kwargs_dict = {k: kwargs_dict[k] for k in keys_for_args}
 
-    args_namespace.func(**kwargs_dict)
+    if args_namespace._get_kwargs():
+        args_namespace.func(**kwargs_dict)
