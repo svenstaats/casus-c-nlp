@@ -236,3 +236,9 @@ non_cancer.txt
 /opdracht2/test*.enc
 /opdracht2/test_bow.py
 
+# Assignment 4 data files
+/opdracht4/*.txt
+/opdracht4/*.tok
+/opdracht4/test*.enc
+/opdracht4/test*.emb
+/opdracht4/*.log
