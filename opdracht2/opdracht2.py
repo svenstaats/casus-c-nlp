@@ -112,8 +112,8 @@ for i in range(len(publications)):
   else:
     non_cancer.append(text)
 
-# Limit both classes to an equal number of publications, 500 is adjustable to your preference
-size = min(len(cancer), len(non_cancer), 500)
+# Limit both classes to an equal number of publications
+size = min(len(cancer), len(non_cancer))
 
 # Set a fixed random seed for reproducibility
 random.seed(42)
